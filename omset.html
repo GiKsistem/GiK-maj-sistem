@@ -443,6 +443,7 @@ let state = {
   l4Toko: {},            // bulan -> wilayah -> divisi -> {l4: [kodeToko,...] unik}
   insManual: {},          // bulan -> wilayah -> divisi -> isian manual insentif
   kpiManual: {},          // bulan -> wilayah -> divisi -> {targetCollection, actCollection, targetOA, targetSKU, targetQty}
+  odManual: {},           // bulan -> wilayah -> {od0, od1, od2} (Over Due M, M-1, M-2; sama untuk Divisi 1, 2, All)
   pendingUnknown: {}   // kode -> {namaHint, totalDpp, rows:[...]}
 };
 
@@ -486,6 +487,7 @@ async function loadState(){
   const ot = lsGet('oa-targets-v2'); state.oaTargets = ot || JSON.parse(JSON.stringify(window.OA_TARGET_SEED || {}));
   const km = lsGet('kpi-manual'); if(km) state.kpiManual = km;
   const im = lsGet('ins-manual'); if(im) state.insManual = im;
+  const om = lsGet('od-manual'); if(om) state.odManual = om;
   const ab = lsGet('actuals-bundle');
   if(ab){
     state.actuals = ab.actuals || {};
@@ -502,6 +504,7 @@ async function saveQtyTargets(){ lsSet('qty-targets', state.qtyTargets); }
 async function saveOaTargets(){ lsSet('oa-targets-v2', state.oaTargets); }
 async function saveQtyActualBundle(){ return lsSet('qty-actual-bundle', {qtyActual: state.qtyActual, oaSet: state.oaSet, skuSet: state.skuSet, l4Toko: state.l4Toko}); }
 async function saveKpiManual(){ lsSet('kpi-manual', state.kpiManual); }
+async function saveOdManual(){ lsSet('od-manual', state.odManual); }
 async function saveActualsBundle(){
   return lsSet('actuals-bundle', {
     actuals: state.actuals, maticActual: state.maticActual, aosActual: state.aosActual, salesCounter: state.salesCounter
@@ -510,12 +513,12 @@ async function saveActualsBundle(){
 function backupAllData(light){
   const bundle = light ? {
     tokoMaster: state.tokoMaster, targets: state.targets, salesNames: state.salesNames, targetPct: state.targetPct,
-    qtyTargets: state.qtyTargets, kpiManual: state.kpiManual, insManual: state.insManual,
+    qtyTargets: state.qtyTargets, kpiManual: state.kpiManual, insManual: state.insManual, odManual: state.odManual,
     exportedAt: new Date().toISOString(), light: true
   } : {
     tokoMaster: state.tokoMaster, targets: state.targets, salesNames: state.salesNames, targetPct: state.targetPct,
     actuals: state.actuals, maticActual: state.maticActual, aosActual: state.aosActual, salesCounter: state.salesCounter,
-    qtyTargets: state.qtyTargets, qtyActual: state.qtyActual, oaSet: state.oaSet, skuSet: state.skuSet, l4Toko: state.l4Toko, oaTargets: state.oaTargets, kpiManual: state.kpiManual, insManual: state.insManual,
+    qtyTargets: state.qtyTargets, qtyActual: state.qtyActual, oaSet: state.oaSet, skuSet: state.skuSet, l4Toko: state.l4Toko, oaTargets: state.oaTargets, kpiManual: state.kpiManual, insManual: state.insManual, odManual: state.odManual,
     exportedAt: new Date().toISOString()
   };
   const blob = new Blob([JSON.stringify(bundle)], {type:'application/json'});
@@ -540,14 +543,14 @@ function deepMerge(target, source){
 async function restoreAllData(file, mode){
   const text = await file.text();
   const bundle = JSON.parse(text);
-  const keys = ['tokoMaster','targets','salesNames','targetPct','actuals','maticActual','aosActual','salesCounter','qtyTargets','qtyActual','oaSet','skuSet','l4Toko','oaTargets','kpiManual','insManual'];
+  const keys = ['tokoMaster','targets','salesNames','targetPct','actuals','maticActual','aosActual','salesCounter','qtyTargets','qtyActual','oaSet','skuSet','l4Toko','oaTargets','kpiManual','insManual','odManual'];
   if(mode === 'replace'){
     keys.forEach(k=>{ if(bundle[k]!==undefined) state[k] = bundle[k]; });
   } else {
     keys.forEach(k=>{ if(bundle[k]!==undefined){ if(!state[k]) state[k]={}; deepMerge(state[k], bundle[k]); } });
   }
   await saveTokoMaster(); await saveTargets(); await saveSalesNames(); await saveTargetPct(); await saveActualsBundle();
-  await saveQtyTargets(); await saveQtyActualBundle(); await saveOaTargets(); await saveKpiManual(); lsSet('ins-manual', state.insManual);
+  await saveQtyTargets(); await saveQtyActualBundle(); await saveOaTargets(); await saveKpiManual(); await saveOdManual(); lsSet('ins-manual', state.insManual);
 }
 
 /* ============================= HELPERS ============================= */
@@ -1453,7 +1456,9 @@ async function insManualSet(b,w,d,k,v){
   lsSet('ins-manual', state.insManual);
 }
 function insCompute(b, w, div){
-  const man = insManualGet(b,w,div);
+  const man = Object.assign({}, insManualGet(b,w,div));
+  const odW = state.odManual[b]?.[w] || {};
+  ['od0','od1','od2'].forEach(k=>{ if(odW[k]!==undefined && odW[k]!=='') man[k] = odW[k]; });
   const km = state.kpiManual[b]?.[w]?.[div] || {};
   const num = v => (v===undefined||v===null||v==='') ? 0 : Number(v);
   const budget = man.budget===undefined ? 3300000 : num(man.budget);
@@ -1534,7 +1539,7 @@ function renderInsentif(){
   chips.querySelectorAll('.pct-chip').forEach(c=>c.addEventListener('click', ()=>{ insentifDivisi = c.dataset.div; renderInsentif(); }));
   const dKey = insentifDivisi==='all' ? 'all' : Number(insentifDivisi);
   const label = divs.find(d=>d[0]===insentifDivisi)[1];
-  const wils = insentifDivisi==='all' ? [3] : [1,2,3].filter(w=>w!==3 || false);
+  const wils = [1,2,3];
   const hasData = !!(state.actuals[bulan]);
   const rp = v => (v||v===0) ? Math.round(v).toLocaleString('id-ID') : '-';
   const pc = g => Math.round(g*100)+'%';
@@ -1589,6 +1594,7 @@ function renderInsentif(){
   document.getElementById('insArea').innerHTML = banner + `<div class="sim-grid">${cards}</div>`;
   document.querySelectorAll('#insArea .ins-in').forEach(i=>{ if(i.value!=='' && !isNaN(Number(i.value))) i.value = Number(i.value).toLocaleString('en-US'); });
   document.querySelectorAll('#insArea .ins-in').forEach(i=>{ const wrap=document.createElement('span'); wrap.className='ed'; i.parentNode.insertBefore(wrap,i); const o=document.createElement('span'); o.className='par'; o.textContent='('; const c=document.createElement('span'); c.className='par'; c.textContent=')'; wrap.appendChild(o); wrap.appendChild(i); wrap.appendChild(c); });
+  document.querySelectorAll('#insArea .ins-in').forEach(i=>{ const k=i.dataset.k; if(k!=='od0' && k!=='od1' && k!=='od2') return; const ov = state.odManual[bulan]?.[i.dataset.w]?.[k]; if(ov!==undefined && ov!==''){ i.readOnly = true; i.title = 'Terisi otomatis dari tab Target QTY & KPI (per wilayah)'; } });
   document.querySelectorAll('#insArea .ins-in').forEach(i=>i.addEventListener('change', async ()=>{
     const cl = i.value.replace(/[^0-9.\-]/g,''); const v = cl==='' || isNaN(Number(cl)) ? '' : Number(cl);
     await insManualSet(bulan, Number(i.dataset.w), dKey, i.dataset.k, v);
@@ -1618,7 +1624,7 @@ async function insBuildWorkbook(bulan){
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf.buffer);
   const NAMA_BLN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
   const blnTxt = NAMA_BLN[parseInt(bulan.split('-')[1])-1];
-  const combos = [[1,1],[1,2],[2,1],[2,2],[3,'all']];
+  const combos = [[1,1],[1,2],[1,'all'],[2,1],[2,2],[2,'all'],[3,1],[3,2],[3,'all']];
   const tpls = {}; ['Div-1','Div-2','Div-ALL'].forEach(n=>{ tpls[n] = wb.getWorksheet(n); });
   const made = [];
   combos.forEach(([w,d])=>{
@@ -1742,6 +1748,8 @@ function renderKpiBlock(bulan, wil, div){
   const km = state.kpiManual[bulan]?.[wil]?.[div] || {};
   const targetCollection = km.targetCollection||0, actCollection = km.actCollection||0;
   const targetOA = km.targetOA||0, targetSKU = km.targetSKU||0, targetQty = km.targetQty||0;
+  const od = state.odManual[bulan]?.[wil] || {};
+  const odv = k => (od[k]===undefined || od[k]==='') ? '' : od[k];
   const actOA = getOaCount(bulan, wil, div);
   const actSKU = getSkuCount(bulan, wil, div);
   const actQty = getQtyActualTotal(bulan, wil, div);
@@ -1759,8 +1767,12 @@ function renderKpiBlock(bulan, wil, div){
     <div class="field"><label>Target OA (toko)</label><input type="number" id="kpiTargetOA" value="${targetOA||''}"></div>
     <div class="field"><label>Target SKU</label><input type="number" id="kpiTargetSKU" value="${targetSKU||''}"></div>
     <div class="field"><label>Target Qty (pcs)</label><input type="number" id="kpiTargetQty" value="${targetQty||''}"></div>
+    <div class="field"><label>Over Due / OD (Rp) — M</label><input type="number" id="kpiOd0" value="${odv('od0')}"></div>
+    <div class="field"><label>OD M-1 (Rp)</label><input type="number" id="kpiOd1" value="${odv('od1')}"></div>
+    <div class="field"><label>OD M-2 (Rp)</label><input type="number" id="kpiOd2" value="${odv('od2')}"></div>
     <button class="btn" id="kpiSaveBtn">Simpan KPI</button>
   </div>
+  <small class="hint">Over Due (OD, OD M-1, OD M-2) diisi per wilayah: angka yang sama dipakai Divisi 1, Divisi 2, dan Divisi All di wilayah ini (Divisi All dihitung sekali, tidak dijumlah), lalu otomatis terisi di tab Insentif Salesman. Kosongkan kalau belum ada.</small>
   <small class="hint">Act OA &amp; Act SKU dihitung otomatis dari flat file yang sudah diupload untuk bulan ini (toko unik &amp; produk unik yang transaksi). Act Qty dijumlahkan otomatis dari tabel SKU di bawah. Target Collection, OA, SKU, dan Qty diisi manual lalu klik Simpan KPI.</small>
   `;
 }
@@ -1903,6 +1915,11 @@ function renderQtyKpiTab(){
       targetQty: parseFloat(document.getElementById('kpiTargetQty').value)||0,
     };
     await saveKpiManual();
+    const odBox = {};
+    [['od0','kpiOd0'],['od1','kpiOd1'],['od2','kpiOd2']].forEach(([k,id])=>{ const v = document.getElementById(id).value.trim(); if(v!=='' && !isNaN(Number(v))) odBox[k] = Number(v); });
+    const odPath = ensurePath(state.odManual, [bulan]);
+    if(Object.keys(odBox).length) odPath[wil] = odBox; else delete odPath[wil];
+    await saveOdManual();
     renderQtyKpiTab();
   });
 }
