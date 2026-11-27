@@ -276,6 +276,17 @@
     <div id="targetForm" style="margin-top:16px;"></div>
     <button class="btn" id="saveTargetBtn" style="margin-top:14px;">Simpan Target</button>
     <span id="targetSavedMsg" style="color:var(--green); margin-left:10px; font-size:13px;"></span>
+    <div class="banner info" style="margin-top:22px; margin-bottom:0;">
+      <b>💾 Simpan target ke file di laptop</b>
+      <div id="tfStatus" style="margin:6px 0 10px; font-size:12.5px;"></div>
+      <div class="row">
+        <button class="btn ghost" id="tfNewBtn">Buat file baru…</button>
+        <button class="btn ghost" id="tfOpenBtn">Buka file yang sudah ada…</button>
+        <button class="btn ghost" id="tfReloadBtn">Muat ulang dari file terhubung</button>
+        <button class="btn ghost" id="tfDownloadBtn">⬇ Unduh target (.json)</button>
+        <label class="btn ghost" id="tfUploadLbl" style="cursor:pointer;">⬆ Buka file target (.json)<input type="file" id="tfUploadInput" accept=".json" style="display:none;"></label>
+      </div>
+    </div>
   </section>
 
   <section class="panel" id="tab-upload" style="display:none;">
@@ -447,7 +458,17 @@ function lsSet(key, obj){
   try{
     localStorage.setItem(LS_PREFIX + key, JSON.stringify(obj));
     return true;
-  }catch(e){ console.error('Gagal menyimpan (localStorage penuh?)', e); return false; }
+  }catch(e){ console.error('Gagal menyimpan (localStorage penuh?)', e); lsWarnFail(key); return false; }
+}
+let lsWarnLock = false;
+function lsWarnFail(key){
+  if(lsWarnLock) return; lsWarnLock = true; setTimeout(()=>{ lsWarnLock = false; }, 5000);
+  setTimeout(()=>alert('PERINGATAN: data "' + key + '" GAGAL disimpan ke browser (penyimpanan browser penuh).\n\nData yang tampil sekarang hanya sementara. Kalau halaman ditutup, data akan kembali ke versi lama.\n\nSegera klik "Cadangkan Data (.json)" di bagian atas untuk mengamankan data.'), 50);
+}
+function lsUsageChars(){
+  let n = 0;
+  try{ for(let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if(k && k.startsWith(LS_PREFIX)) n += k.length + (localStorage.getItem(k)||'').length; } }catch(e){}
+  return n;
 }
 async function loadState(){
   const toko = lsGet('toko-master'); if(toko) state.tokoMaster = toko;
@@ -474,15 +495,15 @@ async function loadState(){
   }
 }
 async function saveTokoMaster(){ lsSet('toko-master', state.tokoMaster); }
-async function saveTargets(){ lsSet('targets', state.targets); }
-async function saveSalesNames(){ lsSet('sales-names', state.salesNames); }
-async function saveTargetPct(){ lsSet('target-pct', state.targetPct); }
+async function saveTargets(){ lsSet('targets', state.targets); tfAuto(); }
+async function saveSalesNames(){ lsSet('sales-names', state.salesNames); tfAuto(); }
+async function saveTargetPct(){ lsSet('target-pct', state.targetPct); tfAuto(); }
 async function saveQtyTargets(){ lsSet('qty-targets', state.qtyTargets); }
 async function saveOaTargets(){ lsSet('oa-targets-v2', state.oaTargets); }
-async function saveQtyActualBundle(){ lsSet('qty-actual-bundle', {qtyActual: state.qtyActual, oaSet: state.oaSet, skuSet: state.skuSet, l4Toko: state.l4Toko}); }
+async function saveQtyActualBundle(){ return lsSet('qty-actual-bundle', {qtyActual: state.qtyActual, oaSet: state.oaSet, skuSet: state.skuSet, l4Toko: state.l4Toko}); }
 async function saveKpiManual(){ lsSet('kpi-manual', state.kpiManual); }
 async function saveActualsBundle(){
-  lsSet('actuals-bundle', {
+  return lsSet('actuals-bundle', {
     actuals: state.actuals, maticActual: state.maticActual, aosActual: state.aosActual, salesCounter: state.salesCounter
   });
 }
@@ -760,7 +781,12 @@ document.getElementById('saveTargetBtn').addEventListener('click', async ()=>{
   salesPath['1'] = document.getElementById('salesNameDiv1').value.trim();
   salesPath['2'] = document.getElementById('salesNameDiv2').value.trim();
   await saveSalesNames();
-  document.getElementById('targetSavedMsg').textContent = 'Tersimpan ✓';
+  let tfMsg = '';
+  if(window.showSaveFilePicker){
+    if(TF.handle){ const ok = await tfWrite(true); tfMsg = ok ? ' · tersimpan juga ke file ' + TF.handle.name + ' ✓' : ' · (file laptop belum diizinkan, klik Simpan Target lagi lalu pilih Izinkan)'; }
+    else tfMsg = ' · belum ada file laptop terhubung (lihat kotak di bawah)';
+  }
+  document.getElementById('targetSavedMsg').textContent = 'Tersimpan ✓' + tfMsg;
 });
 
 /* ============================= TAB 3: UPLOAD PENJUALAN ============================= */
@@ -902,8 +928,8 @@ document.getElementById('jualFile').addEventListener('change', async (e)=>{
       Object.keys(bufSKU[bk][wil]).forEach(div=>{ state.skuSet[bk][wil][div] = [...bufSKU[bk][wil][div]]; });
     });
   });
-  await saveActualsBundle();
-  await saveQtyActualBundle();
+  const okA = await saveActualsBundle();
+  const okQ = await saveQtyActualBundle();
 
   state.pendingUnknown = unknownAgg;
   renderUnknownStores();
@@ -913,6 +939,9 @@ document.getElementById('jualFile').addEventListener('change', async (e)=>{
   }).join(', ');
 
   let msg = `<div class="banner success">Berhasil memproses ${processedRows} baris transaksi untuk bulan: ${bulanList || '-'}.</div>`;
+  msg += (okA && okQ)
+    ? `<div class="banner success">✓ Data sudah tersimpan permanen di browser ini.</div>`
+    : `<div class="banner" style="border-color:var(--red); color:var(--red);"><b>⚠ GAGAL tersimpan permanen</b> — penyimpanan browser penuh. Data hanya tampil sementara dan akan kembali ke data lama kalau halaman ditutup. Segera klik "Cadangkan Data (.json)" di bagian atas.</div>`;
   if(unmappedProd.size>0){
     msg += `<div class="banner" style="border-color:var(--red); color:var(--red);">Ada kategori produk yang tidak dikenali dan dilewati: ${[...unmappedProd].join(', ')}</div>`;
   }
@@ -921,6 +950,7 @@ document.getElementById('jualFile').addEventListener('change', async (e)=>{
     msg += `<div class="banner">${unknownCount} toko belum ada di Daftar Toko — omsetnya BELUM masuk laporan sampai Anda tentukan wilayahnya di bawah.</div>`;
   }
   document.getElementById('uploadResult').innerHTML = msg;
+  setStatus(Object.keys(state.tokoMaster).length + ' toko tersimpan');
   e.target.value='';
 });
 
@@ -1629,7 +1659,8 @@ async function insExportExcel(){
 
 /* ============================= STATUS ============================= */
 function setStatus(msg){
-  document.getElementById('statusLine').textContent = msg;
+  const n = lsUsageChars();
+  document.getElementById('statusLine').textContent = msg + ' · memori browser terpakai ' + (n/1e6).toFixed(2) + ' juta dari ±5 juta karakter';
 }
 
 /* ============================= TAB 5: TARGET QTY & KPI ============================= */
@@ -1876,6 +1907,99 @@ function renderQtyKpiTab(){
   });
 }
 
+/* ============================= SIMPAN TARGET KE FILE DI LAPTOP ============================= */
+const TF = {handle:null};
+const TF_PICK_OPTS = {types:[{description:'Data target (JSON)', accept:{'application/json':['.json']}}]};
+function tfDb(){ return new Promise((res,rej)=>{ const r = indexedDB.open('pencapaian-fs',1); r.onupgradeneeded = ()=>r.result.createObjectStore('h'); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
+async function tfIdbGet(){ const db = await tfDb(); return new Promise(res=>{ const q = db.transaction('h').objectStore('h').get('target'); q.onsuccess = ()=>res(q.result||null); q.onerror = ()=>res(null); }); }
+async function tfIdbSet(v){ const db = await tfDb(); return new Promise(res=>{ const tx = db.transaction('h','readwrite'); tx.objectStore('h').put(v,'target'); tx.oncomplete = ()=>res(true); tx.onerror = ()=>res(false); }); }
+function tfPayload(){
+  return JSON.stringify({type:'target-bulanan', savedAt:new Date().toISOString(), targets:state.targets, salesNames:state.salesNames, targetPct:state.targetPct}, null, 1);
+}
+function tfSetStatus(){
+  const el = document.getElementById('tfStatus'); if(!el) return;
+  const fs = !!window.showSaveFilePicker;
+  document.getElementById('tfNewBtn').style.display = fs ? '' : 'none';
+  document.getElementById('tfOpenBtn').style.display = fs ? '' : 'none';
+  document.getElementById('tfReloadBtn').style.display = fs ? '' : 'none';
+  document.getElementById('tfReloadBtn').disabled = !TF.handle;
+  document.getElementById('tfDownloadBtn').style.display = fs ? 'none' : '';
+  document.getElementById('tfUploadLbl').style.display = fs ? 'none' : '';
+  if(!fs) el.textContent = 'Browser ini tidak bisa menyimpan otomatis ke file. Pakai Chrome/Edge untuk simpan otomatis, atau gunakan Unduh/Buka file di bawah setiap selesai mengisi target.';
+  else if(TF.handle) el.textContent = 'File terhubung: ' + TF.handle.name + '. Setiap kali Simpan Target, isinya ikut tersimpan ke file ini di laptop.';
+  else el.textContent = 'Belum ada file terhubung. Klik "Buat file baru" lalu pilih lokasi di laptop (mis. folder Documents). Setelah itu target otomatis ikut tersimpan ke file tersebut.';
+}
+async function tfEnsurePerm(interactive){
+  if(!TF.handle) return false;
+  let p = await TF.handle.queryPermission({mode:'readwrite'});
+  if(p === 'granted') return true;
+  if(!interactive) return false;
+  p = await TF.handle.requestPermission({mode:'readwrite'});
+  return p === 'granted';
+}
+async function tfWrite(interactive){
+  try{
+    if(!(await tfEnsurePerm(interactive))) return false;
+    const w = await TF.handle.createWritable();
+    await w.write(tfPayload()); await w.close();
+    return true;
+  }catch(e){ console.error('Gagal menulis file target', e); return false; }
+}
+let tfTimer = null;
+function tfAuto(){ if(!TF.handle) return; clearTimeout(tfTimer); tfTimer = setTimeout(()=>{ tfWrite(false); }, 400); }
+function tfApplyJson(text){
+  const d = JSON.parse(text);
+  if(!d || !d.targets) throw new Error('Isi file ini bukan data target bulanan.');
+  deepMerge(state.targets, d.targets);
+  if(d.salesNames) deepMerge(state.salesNames, d.salesNames);
+  if(d.targetPct) deepMerge(state.targetPct, d.targetPct);
+  lsSet('targets', state.targets); lsSet('sales-names', state.salesNames); lsSet('target-pct', state.targetPct);
+  renderTargetForm();
+}
+async function tfInit(){
+  try{ if(window.showSaveFilePicker) TF.handle = await tfIdbGet(); }catch(e){ TF.handle = null; }
+  tfSetStatus();
+}
+document.getElementById('tfNewBtn').addEventListener('click', async ()=>{
+  try{
+    const h = await window.showSaveFilePicker(Object.assign({suggestedName:'target-bulanan.json'}, TF_PICK_OPTS));
+    TF.handle = h; await tfIdbSet(h);
+    const ok = await tfWrite(true);
+    tfSetStatus();
+    setStatus(ok ? 'File target dibuat: ' + h.name : 'File dipilih, tetapi gagal menulis.');
+  }catch(e){ if(e.name !== 'AbortError') alert('Gagal membuat file: ' + e.message); }
+});
+document.getElementById('tfOpenBtn').addEventListener('click', async ()=>{
+  try{
+    const [h] = await window.showOpenFilePicker(Object.assign({multiple:false}, TF_PICK_OPTS));
+    if(!(await h.requestPermission({mode:'readwrite'}) === 'granted')) return;
+    const text = await (await h.getFile()).text();
+    tfApplyJson(text);
+    TF.handle = h; await tfIdbSet(h); tfSetStatus();
+    setStatus('Target dimuat dari ' + h.name + ' dan file ini sekarang terhubung.');
+  }catch(e){ if(e.name !== 'AbortError') alert('Gagal membuka file: ' + e.message); }
+});
+document.getElementById('tfReloadBtn').addEventListener('click', async ()=>{
+  try{
+    if(!(await tfEnsurePerm(true))) return;
+    const text = await (await TF.handle.getFile()).text();
+    tfApplyJson(text);
+    setStatus('Target dimuat ulang dari ' + TF.handle.name);
+  }catch(e){ alert('Gagal memuat file: ' + e.message); }
+});
+document.getElementById('tfDownloadBtn').addEventListener('click', ()=>{
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([tfPayload()], {type:'application/json'}));
+  a.download = 'target-bulanan-' + new Date().toISOString().slice(0,10) + '.json';
+  a.click(); URL.revokeObjectURL(a.href);
+});
+document.getElementById('tfUploadInput').addEventListener('change', async (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  try{ tfApplyJson(await f.text()); setStatus('Target dimuat dari ' + f.name); }
+  catch(err){ alert('Gagal membuka file: ' + err.message); }
+  e.target.value = '';
+});
+
 /* ============================= INIT ============================= */
 document.getElementById('backupBtn').addEventListener('click', ()=>backupAllData(false));
 document.getElementById('backupLightBtn').addEventListener('click', ()=>backupAllData(true));
@@ -1899,6 +2023,7 @@ document.getElementById('restoreFile').addEventListener('change', async (e)=>{
   renderTokoStats();
   renderTokoTable('');
   renderUnknownStores();
+  tfInit();
   const total = Object.keys(state.tokoMaster).length;
   setStatus(total>0 ? `${total} toko tersimpan` : 'Belum ada data toko — silakan upload daftar toko');
 })();
