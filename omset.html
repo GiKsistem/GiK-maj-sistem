@@ -1479,7 +1479,7 @@ function auClosing(wb, alias, thnAwal){
     let y = 0, m = 0;
     if(typeof h==='number' && h>30000){ const d = new Date(Math.round((h-25569)*864e5)); y = d.getUTCFullYear(); m = d.getUTCMonth()+1; }
     else { const s = String(h).trim(); const x = s.match(/(20\d\d)$/), z = s.match(/^([A-Za-z]{3})-(\d\d)$/);
-      if(x) y = +x[1]; else if(z) y = 2000 + +z[2]; }
+      if(x) y = +x[1]; else if(z){ y = 2000 + +z[2]; const k = z[1].toLowerCase(); m = ({jan:1,feb:2,mar:3,apr:4,may:5,mei:5,jun:6,jul:7,aug:8,agu:8,agt:8,sep:9,oct:10,okt:10,nov:11,nop:11,dec:12,des:12})[k]||0; } }
     if(!y) return;
     if(m){ const b = y+'-'+String(m).padStart(2,'0'); if(b>bulan) bulan = b; }
     if(y>=thnAwal) cols.push(i);
@@ -1559,7 +1559,7 @@ function auPrev(b, n){ const [y,m] = b.split('-').map(Number); const d = new Dat
       await lsSet('ins-manual', state.insManual); await lsSet('kpi-manual', state.kpiManual);
     }
     renderInsentif(); $('auOk').disabled = true;
-    out.insertAdjacentHTML('afterbegin', '<p><b>✅ Sudah diterapkan.</b></p>');
+    out.insertAdjacentHTML('afterbegin', '<p><b>✅ Sudah diterapkan.</b></p>'+([1,2].some(n=>!JSON.parse(localStorage.getItem('ins-od-hist')||'{}')[auPrev(p.b,n)])?'<p>⚠️ M-1/M-2 belum lengkap: upload closing bulan sebelumnya, atau ketik manual di kolom kuning.</p>':'')+'');
   });
   $('auBk').addEventListener('click', () => {
     const data = {od:state.odManual, ins:state.insManual, kpi:state.kpiManual, hist:JSON.parse(localStorage.getItem('ins-od-hist')||'{}')};
