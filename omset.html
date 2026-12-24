@@ -1443,6 +1443,140 @@ function renderL4Transaksi(){
 ['l4Bulan','l4Wilayah','l4Divisi'].forEach(id=>document.getElementById(id).addEventListener('change', renderL4Transaksi));
 ['l4FilterKode','l4FilterNama'].forEach(id=>document.getElementById(id).addEventListener('input', renderL4Transaksi));
 
+/* ===== UPLOAD OTOMATIS INSENTIF ===== */
+const AU_BLN = ['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
+function auWil(nama, alias){
+  const t = String(nama||'').toUpperCase().split(/[^A-Z]+/);
+  return [1,2,3].find(w => String(alias[w]).toUpperCase().split(',').some(a => a.trim() && t.includes(a.trim()))) || 0;
+}
+function auKas(wb, bulan, alias){
+  for(const n of wb.SheetNames){
+    const a = XLSX.utils.sheet_to_json(wb.Sheets[n], {header:1, raw:true, defval:''});
+    const m = String((a[3]||[])[0]||'').toUpperCase().match(/BULAN\s+([A-Z]+)\s+(\d{4})/);
+    if(!m) continue;
+    const no = AU_BLN.indexOf(m[1]==='MAY'?'MEI':m[1]) + 1;
+    if(m[2]+'-'+String(no).padStart(2,'0') !== bulan) continue;
+    const hi = a.findIndex(r => r.includes('NAMA SALESMAN')); if(hi<0) continue;
+    const iN = a[hi].indexOf('NAMA SALESMAN'), iB = a[hi].indexOf('NO. BUKTI BAYAR'), iJ = a[hi].indexOf('JUMLAH');
+    const res = {1:{pay:0,tag:0},2:{pay:0,tag:0},3:{pay:0,tag:0}}, lain = {};
+    a.slice(hi+1).forEach(r => {
+      const nm = r[iN], v = Number(r[iJ]), jenis = (String(r[iB]).match(/-(DEP|PY)\d/)||[])[1];
+      if(!nm || !v) return;
+      const w = auWil(nm, alias);
+      if(!w || !jenis){ lain[nm] = (lain[nm]||0)+v; return; }
+      res[w].tag += v; if(jenis==='DEP') res[w].pay += v;
+    });
+    return {res, lain};
+  }
+  return null;
+}
+function auClosing(wb, alias, thnAwal){
+  const ws = wb.Sheets['OVER DUE']; if(!ws) return null;
+  const a = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:''});
+  let iS = -1; const cols = []; let bulan = '';
+  a[0].forEach((h,i) => {
+    if(/^nm_sales/i.test(h)){ iS = i; return; }
+    let y = 0, m = 0;
+    if(typeof h==='number' && h>30000){ const d = new Date(Math.round((h-25569)*864e5)); y = d.getUTCFullYear(); m = d.getUTCMonth()+1; }
+    else { const s = String(h).trim(); const x = s.match(/(20\d\d)$/), z = s.match(/^([A-Za-z]{3})-(\d\d)$/);
+      if(x) y = +x[1]; else if(z) y = 2000 + +z[2]; }
+    if(!y) return;
+    if(m){ const b = y+'-'+String(m).padStart(2,'0'); if(b>bulan) bulan = b; }
+    if(y>=thnAwal) cols.push(i);
+  });
+  if(iS<0 || !bulan) return null;
+  const res = {}, lain = {};
+  a.slice(1).forEach(r => {
+    const v = cols.reduce((s,i) => s + (Number(r[i])||0), 0); if(!r[iS] || !v) return;
+    const w = auWil(r[iS], alias);
+    if(w) res[w] = (res[w]||0)+v; else lain[r[iS]] = (lain[r[iS]]||0)+v;
+  });
+  return {bulan, res, lain};
+}
+function auPrev(b, n){ const [y,m] = b.split('-').map(Number); const d = new Date(Date.UTC(y, m-1-n, 1)); return d.toISOString().slice(0,7); }
+(function auInit(){
+  const area = document.getElementById('insArea'); if(!area) return;
+  const box = document.createElement('details'); box.open = true; box.style.margin = '10px 0';
+  const inp = (id,l,v) => `<label style="margin-right:10px;">${l} <input type="text" id="${id}" value="${v}" style="width:150px;"></label>`;
+  box.innerHTML = `<summary><b>Upload otomatis: Payment, Tagihan &amp; Over Due</b></summary>
+  <p>${inp('auW1','Wilayah 1','JAKA,FERNANDO,NANDO')}${inp('auW2','Wilayah 2','FERDI,AZRIEL')}${inp('auW3','Wilayah 3','DIO')}${inp('auThn','OD mulai tahun','2019')}</p>
+  <p>Lap Penerimaan Kas Bulanan: <input type="file" id="auKasF" accept=".xlsx,.xls"></p>
+  <p>LAP Closing (boleh beberapa sekaligus): <input type="file" id="auOdF" accept=".xlsx,.xls" multiple></p>
+  <p><button class="btn" id="auCek">Pratinjau</button> <button class="btn" id="auOk" disabled>Terapkan</button> <button class="btn" id="auBk">Backup</button> Pulihkan: <input type="file" id="auRs" accept=".json"></p>
+  <div id="auOut"></div>`;
+  area.parentNode.insertBefore(box, area);
+  const $ = id => document.getElementById(id), out = $('auOut');
+  const ids = ['auW1','auW2','auW3','auThn'];
+  try{ const s = JSON.parse(localStorage.getItem('ins-auto-set')); ids.forEach(i => { if(s && s[i]) $(i).value = s[i]; }); }catch(e){}
+  let pending = null;
+  const reset = () => { pending = null; $('auOk').disabled = true; out.innerHTML = ''; };
+  [...ids,'auKasF','auOdF'].forEach(i => $(i).addEventListener('change', reset));
+  $('insBulan').addEventListener('change', reset);
+  const read = async f => XLSX.read(await f.arrayBuffer(), {type:'array'});
+  const rp = v => Math.round(v||0).toLocaleString('id-ID');
+  const esc = s => String(s).replace(/</g,'&lt;');
+  const lainTxt = o => Object.keys(o).length ? '<br><small>Tidak masuk hitungan: '+Object.entries(o).map(([k,v])=>esc(k)+' ('+rp(v)+')').join(', ')+'</small>' : '';
+  $('auCek').addEventListener('click', async () => {
+    reset();
+    try{
+      const b = $('insBulan').value, alias = {1:$('auW1').value, 2:$('auW2').value, 3:$('auW3').value}, thn = Number($('auThn').value)||2019;
+      try{ localStorage.setItem('ins-auto-set', JSON.stringify(Object.fromEntries(ids.map(i => [i,$(i).value])))); }catch(e){}
+      const p = {b, kas:null, od:[]}; let h = '';
+      const kf = $('auKasF').files[0];
+      if(kf){
+        p.kas = auKas(await read(kf), b, alias);
+        h += p.kas ? `<p><b>Penerimaan kas ${b}</b><br>` + [1,2,3].map(w => `Wilayah ${w}: Payment ${rp(p.kas.res[w].pay)} · Tagihan ${rp(p.kas.res[w].tag)}`).join('<br>') + lainTxt(p.kas.lain) + '</p>'
+          : `<p>⚠️ Sheet bulan ${b} tidak ditemukan di laporan kas.</p>`;
+      }
+      for(const f of $('auOdF').files){
+        const c = auClosing(await read(f), alias, thn);
+        if(!c){ h += `<p>⚠️ ${esc(f.name)}: bukan file closing yang dikenali.</p>`; continue; }
+        p.od.push(c);
+        h += `<p><b>Over Due closing ${c.bulan}</b>${c.bulan!==b?' ⚠️ beda dengan bulan yang dipilih ('+b+')':''}<br>` + [1,2,3].map(w => `Wilayah ${w}: ${rp(c.res[w])}`).join('<br>') + lainTxt(c.lain) + '</p>';
+      }
+      out.innerHTML = h || 'Pilih file dulu.';
+      if(p.kas || p.od.length){ pending = p; $('auOk').disabled = false; }
+    }catch(e){ out.textContent = 'Gagal membaca file: ' + e.message; }
+  });
+  $('auOk').addEventListener('click', async () => {
+    const p = pending; if(!p) return;
+    if(p.od.length){
+      const hist = JSON.parse(localStorage.getItem('ins-od-hist')||'{}');
+      p.od.forEach(c => { hist[c.bulan] = {1:c.res[1]||0, 2:c.res[2]||0, 3:c.res[3]||0}; });
+      localStorage.setItem('ins-od-hist', JSON.stringify(hist));
+      const bulanSet = new Set([p.b, ...Object.keys(hist)]);
+      bulanSet.forEach(b => [1,2,3].forEach(w => ['od0','od1','od2'].forEach((k,n) => {
+        const v = hist[auPrev(b,n)]; if(!v) return;
+        ensurePath(state.odManual,[b,w]); state.odManual[b][w][k] = v[w];
+      })));
+      await lsSet('od-manual', state.odManual);
+    }
+    if(p.kas){
+      [1,2,3].forEach(w => ['1','2','all'].forEach(d => {
+        ensurePath(state.insManual,[p.b,w,d]); state.insManual[p.b][w][d].pay = p.kas.res[w].pay;
+        ensurePath(state.kpiManual,[p.b,w,d]); state.kpiManual[p.b][w][d].actCollection = p.kas.res[w].tag;
+      }));
+      await lsSet('ins-manual', state.insManual); await lsSet('kpi-manual', state.kpiManual);
+    }
+    renderInsentif(); $('auOk').disabled = true;
+    out.insertAdjacentHTML('afterbegin', '<p><b>✅ Sudah diterapkan.</b></p>');
+  });
+  $('auBk').addEventListener('click', () => {
+    const data = {od:state.odManual, ins:state.insManual, kpi:state.kpiManual, hist:JSON.parse(localStorage.getItem('ins-od-hist')||'{}')};
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:'application/json'}));
+    a.download = 'backup_insentif.json'; a.click(); URL.revokeObjectURL(a.href);
+  });
+  $('auRs').addEventListener('change', async e => {
+    try{
+      const d = JSON.parse(await e.target.files[0].text()); if(!d.od || !d.ins || !d.kpi) throw new Error('bukan file backup insentif');
+      Object.assign(state.odManual, d.od); Object.assign(state.insManual, d.ins); Object.assign(state.kpiManual, d.kpi);
+      localStorage.setItem('ins-od-hist', JSON.stringify(d.hist||{}));
+      await lsSet('od-manual', d.od && state.odManual); await lsSet('ins-manual', state.insManual); await lsSet('kpi-manual', state.kpiManual);
+      renderInsentif(); out.textContent = '✅ Backup dipulihkan.';
+    }catch(err){ out.textContent = 'Gagal memulihkan: ' + err.message; }
+  });
+})();
+
 /* ============================= TAB 7: INSENTIF SALESMAN ============================= */
 /* ============================= TAB 7: INSENTIF SALESMAN ============================= */
 let insentifDivisi = '1';
@@ -1596,7 +1730,7 @@ function renderInsentif(){
   document.querySelectorAll('#insArea .ins-in').forEach(i=>{ const wrap=document.createElement('span'); wrap.className='ed'; i.parentNode.insertBefore(wrap,i); const o=document.createElement('span'); o.className='par'; o.textContent='('; const c=document.createElement('span'); c.className='par'; c.textContent=')'; wrap.appendChild(o); wrap.appendChild(i); wrap.appendChild(c); });
   document.querySelectorAll('#insArea .ins-in').forEach(i=>{ const k=i.dataset.k; if(k!=='od0' && k!=='od1' && k!=='od2') return; const ov = state.odManual[bulan]?.[i.dataset.w]?.[k]; if(ov!==undefined && ov!==''){ i.readOnly = true; i.title = 'Terisi otomatis dari tab Target QTY & KPI (per wilayah)'; } });
   document.querySelectorAll('#insArea .ins-in').forEach(i=>i.addEventListener('change', async ()=>{
-    const cl = i.value.replace(/[^0-9.\-]/g,''); const v = cl==='' || isNaN(Number(cl)) ? '' : Number(cl);
+    let cl = i.value.replace(/[^0-9.,\-]/g,''); cl = /^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(cl) ? cl.replace(/\./g,'').replace(',','.') : cl.replace(/,/g,''); const v = cl==='' || isNaN(Number(cl)) ? '' : Number(cl);
     await insManualSet(bulan, Number(i.dataset.w), dKey, i.dataset.k, v);
     renderInsentif();
   }));
