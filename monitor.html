@@ -437,6 +437,7 @@
     }
     app.style.display="block"; emptyState.style.display="none";
 
+    window.majMonitor = { records: current.records };
     renderMiniStats();
     populateCurPeriodSelect();
     renderStats();
@@ -932,5 +933,6 @@
   rebuild();
 })();
 </script>
+<script src="catat.js"></script>
 </body>
 </html>

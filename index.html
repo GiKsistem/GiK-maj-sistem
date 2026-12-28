@@ -30,6 +30,20 @@
     .daftar{display:grid; gap:10px; width:min(92vw, 420px);}
     .daftar a{padding:14px; border-radius:12px; text-align:center; text-decoration:none; color:inherit; font-weight:700; background:rgba(22,26,29,.85); border:1px solid rgba(47,140,255,.6);}
   }
+  .kantor video.ruang.kerja{border-color:#2f8cff; animation:nyala .7s infinite alternate;}
+  .kantor video.ruang.beres{border-color:#2fbf8f; box-shadow:0 0 14px #2fbf8f;}
+  @keyframes nyala{from{box-shadow:0 0 6px #2f8cff;}to{box-shadow:0 0 34px 8px #2f8cff;}}
+  #mulai{background:#2f8cff;color:#fff;border:0;border-radius:10px;padding:14px 28px;font-weight:700;font-size:16px;cursor:pointer;}
+  #mulai:disabled{opacity:.6;}
+  #hasil{width:min(94vw,900px);}
+  #hasil section{display:flex;gap:14px;align-items:flex-start;border:1px solid #3a4248;border-radius:12px;padding:12px;margin-bottom:14px;background:rgba(22,26,29,.94);}
+  #hasil section>img{width:22%;max-width:150px;border-radius:10px;}
+  #hasil section>div{flex:1;min-width:0;}
+  #hasil h2{font-size:17px;margin:0 0 6px;} #hasil p{margin:5px 0;font-size:14px;} #hasil a{color:#7db6ff;}
+  .gulir{max-height:320px;overflow:auto;}
+  #hasil table{width:100%;border-collapse:collapse;font-size:12px;} #hasil td,#hasil th{border-bottom:1px solid #3a4248;padding:4px;text-align:left;}
+  .bar{height:9px;border-radius:5px;background:#2f8cff;}
+  iframe{position:fixed;left:-9999px;top:0;width:1200px;height:800px;border:0;}
 </style>
 </head>
 <body>
@@ -47,6 +61,7 @@
     <a href="po.html" title="Tracking PO Barang" aria-label="Tracking PO Barang" style="left:29.90%; top:57.17%; width:22.25%; height:28.06%;"></a>
     <a href="monitor.html" title="Monitor Penjualan Toko &amp; SKU" aria-label="Monitor Penjualan Toko &amp; SKU" style="left:55.62%; top:57.17%; width:22.25%; height:28.06%;"></a>
   </nav>
+  <button id="mulai">Start Meeting</button>
   <nav class="daftar">
     <a href="konversi.html">Konversi Sales Counter</a>
     <a href="omset.html">Pencapaian Omset</a>
@@ -62,5 +77,7 @@
     });
   }
 </script>
+<div id="hasil"></div>
+<script src="rapat.js"></script>
 </body>
 </html>
