@@ -44,5 +44,14 @@ $('mulai').onclick = async () => {
   const baru = await Promise.all(TIM.map(async (t, i) => { const r = await kerjakan(t[0], t[2], i); kotak[i].className = 'ruang beres'; kotak[i].play().catch(() => {}); return r; }));
   baru.forEach((r, i) => tampil(i, r));
   $('mulai').disabled = false; $('mulai').textContent = 'Start Meeting';
+  const p = document.createElement('p');
+  p.textContent = 'Hasil meeting ' + new Date().toLocaleString('id-ID');
+  $('hasil').prepend(p);
+  try { sessionStorage.setItem('maj-hasil', $('hasil').innerHTML); } catch (e) {}
   $('hasil').scrollIntoView({ behavior: 'smooth' });
 };
+// Tampilkan lagi hasil meeting terakhir setelah kembali dari ruangan lain
+try {
+  const lama = sessionStorage.getItem('maj-hasil');
+  if (lama) { $('hasil').innerHTML = lama; kotak.forEach(k => k.className = 'ruang beres'); }
+} catch (e) {}
