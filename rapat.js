@@ -55,3 +55,64 @@ try {
   const lama = sessionStorage.getItem('maj-hasil');
   if (lama) { $('hasil').innerHTML = lama; kotak.forEach(k => k.className = 'ruang beres'); }
 } catch (e) {}
+
+// Suara: tiap karyawan membacakan laporannya bergantian
+if ('speechSynthesis' in window) {
+  const tombol = document.createElement('button');
+  tombol.id = 'suara';
+  tombol.style.cssText = 'background:#2fbf8f;color:#fff;border:0;border-radius:10px;padding:12px 24px;font-weight:700;cursor:pointer';
+  $('mulai').after(tombol);
+  let giliran = 0, bicara = false;
+  // Panel presentasi: foto pembicara dan teks yang sedang diucapkan
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(94vw,760px);display:none;gap:14px;align-items:center;padding:12px;background:#10161c;border:2px solid #2f8cff;border-radius:14px;z-index:10';
+  const foto = document.createElement('img'), isi = document.createElement('div');
+  const siapa = document.createElement('b'), teksnya = document.createElement('p');
+  foto.style.cssText = 'width:84px;border-radius:10px';
+  isi.append(siapa, teksnya); panel.append(foto, isi); document.body.append(panel);
+  // Susunan kalimat presentasi tiap karyawan
+  const naskah = (i, d) => {
+    const akhir = TIM.length - 1;
+    const isiLaporan = d ? d.kalimat.map((k, j) => ['', 'Selanjutnya, ', 'Kemudian, '][j % 3] + k) : ['Mohon maaf, data saya belum tersedia.'];
+    if (d && TIM[i][0] === 'po' && d.tabel?.[0].rows.length) isiLaporan.push('Yang paling banyak perlu dipesan adalah ' + d.tabel[0].rows.slice(0, 3).map(r => r[0] + ', sebanyak ' + r[1].replace(/\./g, '')).join('. Lalu ') + '.');
+    if (d && TIM[i][0] === 'monitor') (d.tabel?.[0].rows || []).forEach(r => isiLaporan.push(r[0] + ': QTY ' + r[1].replace(/\./g, '') + ', OA ' + r[2].replace(/\./g, '') + ', dan SKU ' + r[3].replace(/\./g, '') + '.'));
+    return [
+      (i ? 'Terima kasih. ' : 'Selamat pagi semuanya, mari kita mulai rapatnya. ') + 'Perkenalkan, saya ' + NAMA[i] + ' dari bagian ' + TIM[i][1] + '. Izinkan saya menyampaikan laporan.',
+      ...isiLaporan,
+      i < akhir ? 'Demikian laporan dari saya. Selanjutnya saya persilakan ' + NAMA[i + 1] + '.' : 'Demikian laporan dari saya. Rapat hari ini selesai, terima kasih dan selamat bekerja.'
+    ];
+  };
+  const diam = () => {
+    giliran++; bicara = false; speechSynthesis.cancel(); panel.style.display = 'none';
+    tombol.textContent = '🔊 Dengarkan Laporan';
+    if (!$('mulai').disabled) kotak.forEach(k => { if (k.classList.contains('kerja')) k.className = 'ruang beres'; });
+  };
+  const ucap = (teks, i, sesi) => new Promise(ok => {
+    if (sesi !== giliran) return ok();
+    siapa.textContent = NAMA[i] + ' (' + TIM[i][1] + ')'; teksnya.textContent = teks; foto.src = 'tim' + (i + 1) + '.jpg'; panel.style.display = 'flex';
+    const u = new SpeechSynthesisUtterance(teks.replace(/Rp ([\d.]+)/g, (m, a) => a.replace(/\./g, '') + ' rupiah').replace(/Wil /g, 'Wilayah ').replace(/Div /g, 'Divisi '));
+    u.lang = 'id-ID';
+    const v = speechSynthesis.getVoices().find(v => /^id/i.test(v.lang));
+    if (v) u.voice = v;
+    u.rate = 0.95;
+    u.pitch = i === 1 || i === 3 ? 1.3 : 0.8; // suara wanita lebih tinggi
+    u.onend = u.onerror = () => ok();
+    speechSynthesis.speak(u);
+  });
+  tombol.onclick = async () => {
+    if (bicara) return diam();
+    diam();
+    if (!$('hasil').children.length) { tombol.textContent = 'Tekan Start Meeting dulu'; return; }
+    const sesi = giliran; bicara = true; tombol.textContent = '⏹ Hentikan Suara';
+    for (let i = 0; i < TIM.length && sesi === giliran; i++) {
+      const d = baca(TIM[i][0]);
+      kotak[i].className = 'ruang kerja'; kotak[i].play().catch(() => {});
+      for (const k of naskah(i, d)) await ucap(k, i, sesi);
+      if (sesi === giliran) kotak[i].className = 'ruang beres';
+    }
+    if (sesi === giliran) diam();
+  };
+  $('mulai').addEventListener('click', diam);
+  addEventListener('pagehide', diam);
+  diam();
+}
