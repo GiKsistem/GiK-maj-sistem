@@ -1,3 +1,5 @@
+// Nama karyawan, urut dari ruangan pertama sampai kelima. Ganti di sini.
+const NAMA = ['Ming Ming', 'Tian Tian', 'Hao Hao', 'Mei Mei', 'Jun Jun'];
 const TIM = [
   ['konversi','Konversi Sales Counter',false],
   ['omset','Pencapaian Omset',true],
@@ -23,12 +25,12 @@ function tampil(i, baru) {
   const s = el('section', '', $('hasil')), img = el('img', '', s);
   img.src = 'tim' + (i + 1) + '.jpg'; img.alt = nama;
   const b = el('div', '', s);
-  el('h2', nama, b);
+  el('h2', NAMA[i] + ' (' + nama + ')', b);
   if (!d) { el('p', 'Belum ada data. ', b); el('a', 'Buka ruangan dan upload file', b).href = id + '.html'; return; }
   if (!baru && !window.SIMULASI) el('p', (otomatis ? '⚠️ Gagal menghitung ulang. ' : '') + 'Data terakhir: ' + new Date(d.t).toLocaleString('id-ID'), b).style.opacity = .7;
   d.kalimat.forEach(k => el('p', k, b));
   const max = Math.max(1, ...(d.grafik || []).map(g => g[1]));
-  (d.grafik || []).forEach(([l, v]) => { el('p', l + ': ' + v.toLocaleString('id-ID'), b); const x = el('div', '', b); x.className = 'bar'; x.style.width = Math.max(0, v) / max * 100 + '%'; });
+  (d.grafik || []).forEach(([l, v]) => { el('p', l + ': ' + v.toLocaleString('id-ID') + (d.satuan || ''), b); const x = el('div', '', b); x.className = 'bar'; x.style.width = Math.max(0, v) / max * 100 + '%'; });
   (d.tabel || []).forEach(t => {
     el('p', t.judul, b).style.fontWeight = 700;
     const w = el('div', '', b); w.className = 'gulir';

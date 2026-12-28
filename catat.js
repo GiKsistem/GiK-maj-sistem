@@ -30,7 +30,7 @@
       const urut = list.filter(x => x.p !== null).sort((x, y) => y.p - x.p);
       const kal = ['Periode ' + bulan + '. Total penjualan: ' + rp(list.reduce((s, x) => s + x.a, 0))];
       if (urut.length) kal.push('Persentase tertinggi: ' + urut[0].nama + ', ' + urut[0].p.toFixed(1) + '%', 'Persentase terendah: ' + urut[urut.length - 1].nama + ', ' + urut[urut.length - 1].p.toFixed(1) + '%');
-      return { kalimat: kal, grafik: urut.map(x => [x.nama, Math.round(x.p)]), tabel: [tabel('Rincian salesman', ['Salesman', 'Target', 'Penjualan'], list.map(x => [x.nama, rp(x.t), rp(x.a)]))] };
+      return { kalimat: kal, satuan: '%', grafik: urut.map(x => [x.nama, Math.round(x.p * 10) / 10]), tabel: [tabel('Rincian salesman', ['Salesman', 'Target', 'Pencapaian', 'Persentase'], list.concat({ nama: 'TOTAL', t: list.reduce((s, x) => s + x.t, 0), a: list.reduce((s, x) => s + x.a, 0) }).map(x => [x.nama, rp(x.t), rp(x.a), x.t ? (x.a / x.t * 100).toFixed(1) + '%' : '-']))] };
     },
     rute() {
       if (!DB.tagihan?.length && !DB.tagihanLuar?.length) return null;
