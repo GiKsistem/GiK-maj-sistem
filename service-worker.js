@@ -1,4 +1,4 @@
-const CACHE_NAME = "maj-sales-tools-v4";
+const CACHE_NAME = "maj-sales-tools-v14";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const ASSETS_TO_CACHE = [
   "./monitor.html",
   "./manifest.json",
   "./logo.png",
+  "./kantor-office.jpg", "./ruang1.jpg", "./ruang2.jpg", "./ruang3.jpg", "./ruang4.jpg", "./ruang5.jpg",
   "./favicon.png",
   "./background.jpg",
   "./icon-192.png",
@@ -41,6 +42,8 @@ self.addEventListener("activate", (event) => {
 // Fetch: cache-first, fall back to network, then update cache
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  // Video tidak lewat cache, supaya tetap bisa diputar (terutama di iPhone)
+  if (event.request.url.endsWith(".mp4")) return;
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

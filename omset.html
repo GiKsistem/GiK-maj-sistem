@@ -599,8 +599,27 @@ function aosInfoFromSalesName(namaSales){
 }
 function monthKeyList(){
   const keys=[];
-  for(let m=1;m<=12;m++){ keys.push('2026-' + String(m).padStart(2,'0')); }
+  // 2026 s/d 2030; setelah itu daftar tetap bertambah sendiri (tahun berjalan + 4)
+  const akhir = Math.max(2030, new Date().getFullYear() + 4);
+  for(let y=2026;y<=akhir;y++){
+    for(let m=1;m<=12;m++){ keys.push(y + '-' + String(m).padStart(2,'0')); }
+  }
   return keys;
+}
+/* Target QTY per bulan. 2026 disimpan dengan kunci "1".."12" (format lama), tahun berikutnya "2027-1" dst. */
+function qtyKey(bulan){
+  const [y,m] = bulan.split('-').map(Number);
+  return y <= 2026 ? String(m) : y + '-' + m;
+}
+/* Kalau target tahun itu belum diisi, pakai angka bulan yang sama dari tahun sebelumnya */
+function qtyTargetOf(it, key){
+  const p = String(key).split('-');
+  const m = p[p.length-1];
+  for(let y = p.length>1 ? Number(p[0]) : 2026; y > 2026; y--){
+    const v = it.target[y + '-' + m];
+    if(v !== undefined) return v;
+  }
+  return it.target[m] || 0;
 }
 function ensurePath(obj, keys){
   let cur = obj;
@@ -1642,8 +1661,8 @@ function insCompute(b, w, div){
   const aos = {label:'Penggunaan AOS', t:aosT, a:aosA, g:aosG, inc:aosInc, pen: aosG<=.05 ? 200000 : (aosG<=.10 ? 100000 : 0)};
   // L4
   const l4qItems = divs.flatMap(d=>(state.qtyTargets[w]||[]).filter(it=>it.divisi===d));
-  const bn = parseInt(b.split('-')[1]);
-  let hiQ=0, loQ=0; l4qItems.forEach(it=>{ const t=it.target[String(bn)]||0; if(!t) return; const a=state.qtyActual[b]?.[w]?.[it.divisi]?.[it.l4]||0; const p=a/t; if(p>=.8) hiQ++; if(p<.3) loQ++; });
+  const bn = qtyKey(b);
+  let hiQ=0, loQ=0; l4qItems.forEach(it=>{ const t=qtyTargetOf(it, bn); if(!t) return; const a=state.qtyActual[b]?.[w]?.[it.divisi]?.[it.l4]||0; const p=a/t; if(p>=.8) hiQ++; if(p<.3) loQ++; });
   const l4tItems = (window.OA_L4_LIST||[]).filter(it=>divs.includes(Number(it.divisi)));
   const hasL4 = !!(state.l4Toko[b] && state.l4Toko[b][w]);
   let hiT=0, loT=0; l4tItems.forEach(it=>{ const t=(state.oaTargets[w]||{})[it.l4]; if(!t) return; const p=(state.l4Toko[b]?.[w]?.[it.divisi]?.[it.l4]||[]).length/t; if(p>=.8) hiT++; if(p<.3) loT++; });
@@ -1831,12 +1850,12 @@ function getQtyFilters(){
 }
 
 function applyQtyFilters(items, bulan, wil, filters){
-  const bulanNum = parseInt(bulan.split('-')[1]);
+  const bulanNum = qtyKey(bulan);
   return items.filter(it=>{
     if(filters.l4 && !String(it.l4||'').toUpperCase().includes(filters.l4)) return false;
     if(filters.nama && !String(it.nama||'').toUpperCase().includes(filters.nama)) return false;
     if(filters.colors && filters.colors.size < 4){
-      const t = it.target[String(bulanNum)] || 0;
+      const t = qtyTargetOf(it, bulanNum);
       const actualObj = state.qtyActual[bulan]?.[wil]?.[it.divisi] || {};
       const a = actualObj[it.l4] || 0;
       const pct = t? a/t : 0;
@@ -1874,11 +1893,11 @@ function getQtyActualTotal(bulan, wil, div){
 }
 function getQtyTargetTotal(wil, div, bulanNum){
   const items = div === 'all' ? (state.qtyTargets[wil]||[]) : (state.qtyTargets[wil]||[]).filter(it=>it.divisi===div);
-  return items.reduce((s,it)=>s+(it.target[String(bulanNum)]||0),0);
+  return items.reduce((s,it)=>s+qtyTargetOf(it, bulanNum),0);
 }
 
 function renderKpiBlock(bulan, wil, div){
-  const bulanNum = parseInt(bulan.split('-')[1]);
+  const bulanNum = qtyKey(bulan);
   const km = state.kpiManual[bulan]?.[wil]?.[div] || {};
   const targetCollection = km.targetCollection||0, actCollection = km.actCollection||0;
   const targetOA = km.targetOA||0, targetSKU = km.targetSKU||0, targetQty = km.targetQty||0;
@@ -1919,7 +1938,7 @@ function qtyAchClass(pct){
   return 'v-green';
 }
 function renderQtyTable(bulan, wil, div, filters){
-  const bulanNum = parseInt(bulan.split('-')[1]);
+  const bulanNum = qtyKey(bulan);
   const allItems = div === 'all' ? (state.qtyTargets[wil]||[]) : (state.qtyTargets[wil]||[]).filter(it=>it.divisi===div);
   const items = filters ? applyQtyFilters(allItems, bulan, wil, filters) : allItems;
   let html = `<div class="sheet-wrap"><table class="sheet"><thead><tr>
@@ -1931,7 +1950,7 @@ function renderQtyTable(bulan, wil, div, filters){
     html += `<tr><td colspan="5" style="text-align:center; color:var(--sub); padding:16px;">Tidak ada SKU yang cocok dengan filter.</td></tr>`;
   }
   items.forEach(it=>{
-    const t = it.target[String(bulanNum)] || 0;
+    const t = qtyTargetOf(it, bulanNum);
     const actualObj = state.qtyActual[bulan]?.[wil]?.[it.divisi] || {};
     const a = actualObj[it.l4] || 0;
     tTotal+=t; aTotal+=a;
@@ -1974,7 +1993,7 @@ function refreshQtyTable(){
   document.querySelectorAll('.qty-target-input').forEach(inp=>{
     inp.addEventListener('change', async ()=>{
       const val = parseFloat(inp.value)||0;
-      const bulanNum = parseInt(bulan.split('-')[1]);
+      const bulanNum = qtyKey(bulan);
       const itemDiv = parseInt(inp.dataset.div);
       await saveQtyTargetEdit(inp.dataset.l4, wil, itemDiv, bulanNum, val);
       refreshQtyTable();
@@ -1988,7 +2007,7 @@ function exportQtyTableToExcel(){
   const divRaw = document.getElementById('qtyDivisi').value;
   const div = divRaw === 'all' ? 'all' : parseInt(divRaw);
   if(!bulan){ alert('Pilih bulan terlebih dahulu.'); return; }
-  const bulanNum = parseInt(bulan.split('-')[1]);
+  const bulanNum = qtyKey(bulan);
   const filters = getQtyFilters();
   const allItems = div === 'all' ? (state.qtyTargets[wil]||[]) : (state.qtyTargets[wil]||[]).filter(it=>it.divisi===div);
   const items = applyQtyFilters(allItems, bulan, wil, filters);
@@ -2003,7 +2022,7 @@ function exportQtyTableToExcel(){
   aoa.push(['Kode L4','Nama Produk','Target Qty','Act Qty','Ach %','Warna']);
   let tTotal=0, aTotal=0;
   items.forEach(it=>{
-    const t = it.target[String(bulanNum)] || 0;
+    const t = qtyTargetOf(it, bulanNum);
     const actualObj = state.qtyActual[bulan]?.[wil]?.[it.divisi] || {};
     const a = actualObj[it.l4] || 0;
     tTotal+=t; aTotal+=a;
