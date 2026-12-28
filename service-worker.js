@@ -1,4 +1,4 @@
-const CACHE_NAME = "maj-sales-tools-v18";
+const CACHE_NAME = "maj-sales-tools-v19";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -48,19 +48,16 @@ self.addEventListener("fetch", (event) => {
   // Video tidak lewat cache, supaya tetap bisa diputar (terutama di iPhone)
   if (event.request.url.endsWith(".mp4")) return;
 
+  // Ambil dari internet dulu supaya update langsung terpakai; cache hanya saat offline
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(event.request, { cache: "no-cache" })
+      .then((response) => {
+        if (response && response.status === 200) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
