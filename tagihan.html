@@ -1,0 +1,60 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tracking Tagihan Valvoline</title><link rel="icon" href="favicon.png"><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><style>
+body{font:14px Arial,sans-serif;margin:0;padding:12px;background:#f4f6f8;color:#17202a}h1{font-size:19px;margin:0 0 8px}
+input{padding:7px;border:1px solid #bbc;border-radius:6px;font:inherit;margin:0 8px 8px 0}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 10px}button{padding:8px 14px;border:1px solid #1f4e79;background:#fff;color:#1f4e79;border-radius:6px;cursor:pointer}
+button.on{background:#1f4e79;color:#fff}.w{overflow-x:auto;background:#fff}table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #dde;padding:7px 9px;text-align:left}th{background:#1f4e79;color:#fff}.r{text-align:right;white-space:nowrap}
+tr.t{cursor:pointer}tr.d{background:#eef3f8;font-size:12px}tfoot td{font-weight:bold;background:#fff3cd}.old{color:#c0392b;font-weight:bold}
+</style></head><body><p><a href="index.html">‹ Menu</a></p><h1>Tracking Tagihan Valvoline</h1>
+<p><input type="file" id="up" accept=".xlsx,.xls"> <span id="st"></span></p>
+<select id="urut" aria-label="Urutkan"><option value="tot">Total tagihan</option><option value="umur">Umur invoice</option><option value="id">ID toko</option></select> <input type="date" id="tg" aria-label="Umur dihitung sampai"><input id="q" placeholder="Cari ID / nama toko">
+<nav id="nav"></nav><div class="w"><table><thead><tr><th>ID Toko</th><th>Nama Toko</th><th class="r">Umur Invoice (tertua)</th><th class="r">Total Tagihan</th></tr></thead><tbody id="b"></tbody><tfoot id="f"></tfoot></table></div>
+<script>
+let D=[],$=i=>document.getElementById(i),open=new Set();let tab="SEMUA";
+const n=new Date(),p=x=>String(x).padStart(2,"0");$("tg").value=n.getFullYear()+"-"+p(n.getMonth()+1)+"-"+p(n.getDate());
+const rp=v=>(v<0?"-":"")+"Rp "+Math.round(Math.abs(v)).toLocaleString("id-ID"),tgl=s=>s.split("-").reverse().join("/");
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+const umur=s=>Math.round((Date.parse($("tg").value)-Date.parse(s))/864e5);
+const hari=u=>isNaN(u)?"-":'<span class="'+(u>90?"old":"")+'">'+u+" hari</span>";
+function draw(){
+ const codes=["SEMUA",...[...new Set(D.map(d=>d[1]))].sort()];
+ $("nav").innerHTML=codes.map(c=>'<button class="'+(c==tab?"on":"")+'" data-c="'+esc(c)+'">'+esc(c)+"</button>").join("");
+ const q=$("q").value.toLowerCase(),M={};
+ D.filter(d=>(tab=="SEMUA"||d[1]==tab)&&(d[0]+" "+d[2]).toLowerCase().includes(q)).forEach(d=>(M[d[0]]=M[d[0]]||[]).push(d));
+ let h="",tot=0;const sum=i=>M[i].reduce((x,d)=>x+d[5],0),tua=i=>Math.max(0,...M[i].filter(d=>d[5]>0).map(d=>umur(d[4]))),u=$("urut").value;
+ const ids=Object.keys(M).sort((a,b)=>(u=="tot"?sum(a)-sum(b):u=="umur"?tua(a)-tua(b):0)||a.localeCompare(b));
+ ids.forEach(id=>{const a=M[id],s=a.reduce((x,d)=>x+d[5],0);tot+=s;
+  const f=a.filter(d=>d[5]>0).map(d=>umur(d[4]));
+  h+='<tr class="t" data-id="'+esc(id)+'"><td>'+(open.has(id)?"▼ ":"▶ ")+esc(id)+"</td><td>"+esc(a[0][2])+'</td><td class="r">'+(f.length?hari(Math.max(...f)):"-")+'</td><td class="r">'+rp(s)+"</td></tr>";
+  if(open.has(id))a.forEach(d=>h+='<tr class="d"><td>'+esc(d[3])+"</td><td>Tgl faktur "+tgl(d[4])+(d[5]<0?" (retur/kredit)":"")+'</td><td class="r">'+(d[5]<0?"-":hari(umur(d[4])))+'</td><td class="r">'+rp(d[5])+"</td></tr>");
+ });
+ $("b").innerHTML=h||'<tr><td colspan="4">Tidak ada data</td></tr>';
+ $("f").innerHTML='<tr><td colspan="3">TOTAL '+tab+" ("+ids.length+' toko)</td><td class="r">'+rp(tot)+"</td></tr>";
+}
+$("nav").onclick=e=>{if(e.target.dataset.c){tab=e.target.dataset.c;draw()}};
+$("b").onclick=e=>{const r=e.target.closest("tr.t");if(r){const i=r.dataset.id;open.has(i)?open.delete(i):open.add(i);draw()}};
+function iso(v){
+ if(typeof v=="number")return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
+ const m=String(v||"").trim().match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+ if(m)return m[3]+"-"+p(m[2])+"-"+p(m[1]);
+ return /^\d{4}-\d\d-\d\d/.test(v)?String(v).slice(0,10):null;
+}
+try{const S=JSON.parse(localStorage.getItem("tagihan_valvoline"));if(Array.isArray(S))D=S}catch(x){}
+$("up").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{
+  const wb=XLSX.read(await f.arrayBuffer());
+  const R=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true});
+  const hi=R.findIndex(r=>r.includes("ID Pelanggan"));if(hi<0)throw Error('kolom "ID Pelanggan" tidak ditemukan');
+  const H=R[hi].map(x=>String(x).trim()),C=["ID Pelanggan","Pelanggan","No. Invoice","Tgl. Invoice","Sisa Piutang"].map(k=>{const i=H.indexOf(k);if(i<0)throw Error('kolom "'+k+'" tidak ditemukan');return i});
+  const N=[];let lewat=0;
+  R.slice(hi+1).forEach(r=>{const id=String(r[C[0]]||"").trim();if(!id)return;const t=iso(r[C[3]]),v=r[C[4]];
+   if(!t||typeof v!="number"){lewat++;return}
+   N.push([id,id.split("-")[0].toUpperCase(),String(r[C[1]]||"").trim(),String(r[C[2]]||""),t,v])});
+  if(!N.length)throw Error("tidak ada baris faktur");
+  D=N;try{localStorage.setItem("tagihan_valvoline",JSON.stringify(N))}catch(x){}tab="SEMUA";open.clear();$("q").value="";draw();
+  $("st").textContent=f.name+": "+N.length+" faktur dimuat"+(lewat?", "+lewat+" baris dilewati (tanggal/nilai tidak terbaca)":"");
+ }catch(x){$("st").textContent="Gagal membaca file, data lama tetap tampil: "+x.message}
+};
+$("q").oninput=$("tg").onchange=$("urut").onchange=draw;draw();
+</script></body></html>

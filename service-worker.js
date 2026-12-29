@@ -1,4 +1,4 @@
-const CACHE_NAME = "maj-sales-tools-v19";
+const CACHE_NAME = "maj-sales-tools-v20";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -7,6 +7,7 @@ const ASSETS_TO_CACHE = [
   "./rute.html",
   "./po.html",
   "./monitor.html",
+  "./tagihan.html",
   "./rapat.js",
   "./catat.js",
   "./tim1.jpg", "./tim2.jpg", "./tim3.jpg", "./tim4.jpg", "./tim5.jpg",
